@@ -411,16 +411,22 @@ int calculate_blood_bonus_total(BloodType blood) {
  *
  * Formula: same_gender_parent_base + (other_gender_parent_base / 2) + blood_bonus
  */
-int calculate_inherited_growth_rate(int same_gender_base_growth, int other_gender_base_growth, BloodType child_blood) {
+int calculate_inherited_growth_rate(int same_gender_base_growth, int other_gender_base_growth,
+                                    BloodType child_blood, BloodDegree child_degree) {
     int base = same_gender_base_growth + (other_gender_base_growth / 2);
 
-    // Add blood bonus if applicable
+    // Add blood bonus if applicable — major blood doubles the growth bonuses (x2)
     if (child_blood != BLOOD_NONE) {
         BloodBonus bonus = get_blood_bonus_table(child_blood);
-        // Average all bonuses for growth rate calculation
         int total_bonus = bonus.hp_bonus + bonus.str_bonus + bonus.mag_bonus +
                           bonus.skl_bonus + bonus.spd_bonus + bonus.def_bonus +
                           bonus.lck_bonus + bonus.res_bonus;
+
+        // Major blood (slot value=2) doubles growth bonuses per holy_blood_info.md
+        if (child_degree == BLOOD_MAJOR) {
+            total_bonus *= 2;  // x2 effect for major blood
+        }
+
         base += total_bonus / 8;  // Simple average of bonuses
     }
 
@@ -690,9 +696,11 @@ void format_stat_display_line(StatType stat, const GrowthStatInfo* info, StatDis
     int bc = get_blood_count(info);
     for (int b = 0; b < bc && len < (int)(sizeof out->text) - 16; b++) {
         BloodType bt = get_blood_type_at(info, b);
-        int hp_bonus = get_blood_bonus_for_stat(info, b, STAT_HP);
+        BloodDegree deg = get_blood_degree_at(info, b);
+        int hp_bonus = get_blood_bonus_for_stat(info, b, STAT_HP);  // applies x2 for major
+        const char* degree_marker = (deg == BLOOD_MAJOR) ? "*" : "";
         len += snprintf(out->text + len, sizeof out->text - (size_t)len,
-                        " [%s +%d%%]", blood_type_name(bt), hp_bonus);
+                        " [%s%s +%d%%]", blood_type_name(bt), degree_marker, hp_bonus);
     }
 
     out->impact = impact;
@@ -759,6 +767,9 @@ void format_all_stats_columns(const GrowthStatInfo* growths, StatDisplayColumn* 
                 memset(col->blood_bonus[b], 0, sizeof(col->blood_bonus[b]));
             }
         }
+
+        // Mark asterisk column if unit has major blood
+        col->has_major_blood = has_major_blood(info) ? '*' : ' ';
     }
 }
 
@@ -784,6 +795,7 @@ void get_all_blood_types(const uint8_t* ram, uint32_t data_ptr, GrowthStatInfo* 
         uint8_t val = decode_blood_slot(blood_ptr, i);
         if (val == 1 || val == 2) {
             out->blood.entries[out->blood.count].type = BLOOD_TYPE_MAP[i];
+            out->blood.entries[out->blood.count].degree = (BloodDegree)val;  // 1=minor, 2=major
             out->blood.entries[out->blood.count].bonus = get_blood_bonus_table(BLOOD_TYPE_MAP[i]);
             out->blood.count++;
         }
@@ -822,8 +834,52 @@ BloodType get_blood_type_at(const GrowthStatInfo* info, int index) {
     return info->blood.entries[index].type;
 }
 
-/** @brief Returns the bonus percentage for a specific stat and blood index */
+/** @brief Returns the effective bonus percentage for a specific stat and blood index.
+ *
+ * Applies x2 multiplier when the blood entry has major degree.
+ */
 int get_blood_bonus_for_stat(const GrowthStatInfo* info, int blood_index, StatType stat) {
+    if (!info || blood_index < 0 || blood_index >= info->blood.count)
+        return 0;
+    const BloodBonus* bonus = &info->blood.entries[blood_index].bonus;
+    int val;
+    switch (stat) {
+        case STAT_HP:   val = bonus->hp_bonus; break;
+        case STAT_STR:  val = bonus->str_bonus; break;
+        case STAT_MAG:  val = bonus->mag_bonus; break;
+        case STAT_SKL:  val = bonus->skl_bonus; break;
+        case STAT_SPD:  val = bonus->spd_bonus; break;
+        case STAT_DEF:  val = bonus->def_bonus; break;
+        case STAT_LCK:  val = bonus->lck_bonus; break;
+        case STAT_RES:  val = bonus->res_bonus; break;
+        default:        return 0;
+    }
+    // Major blood doubles the growth bonuses (x2 effect)
+    if (info->blood.entries[blood_index].degree == BLOOD_MAJOR) {
+        val *= 2;
+    }
+    return val;
+}
+
+/** @brief Returns the BloodDegree enum at given index (0-based) */
+BloodDegree get_blood_degree_at(const GrowthStatInfo* info, int index) {
+    if (!info || index < 0 || index >= info->blood.count)
+        return BLOOD_MINOR;  // default to minor for safety
+    return info->blood.entries[index].degree;
+}
+
+/** @brief Returns 1 if any blood entry has major degree */
+int has_major_blood(const GrowthStatInfo* info) {
+    if (!info) return 0;
+    for (int i = 0; i < info->blood.count; i++) {
+        if (info->blood.entries[i].degree == BLOOD_MAJOR)
+            return 1;
+    }
+    return 0;
+}
+
+/** @brief Returns the bonus percentage for a specific stat and blood index */
+int get_blood_bonus_for_stat_raw(const GrowthStatInfo* info, int blood_index, StatType stat) {
     if (!info || blood_index < 0 || blood_index >= info->blood.count)
         return 0;
     const BloodBonus* bonus = &info->blood.entries[blood_index].bonus;
