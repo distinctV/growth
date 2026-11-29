@@ -52,6 +52,16 @@ typedef enum {
 } BloodType;
 
 /* ============================================================================
+ * Blood Degree (Major vs Minor) — per holy_blood_info.md:
+ *   Major (slot value=2): doubles growth bonuses (x2 effect)
+ *   Minor (slot value=1): standard bonus only
+ * ============================================================================ */
+typedef enum {
+    BLOOD_MINOR = 1,
+    BLOOD_MAJOR = 2
+} BloodDegree;
+
+/* ============================================================================
  * RNG Impact (Blessed / Cursed / Neutral)
  * ============================================================================ */
 typedef enum {
@@ -93,6 +103,7 @@ typedef struct {
 typedef struct {
     BloodType type;
     BloodBonus bonus;
+    BloodDegree degree;  // BLOOD_MINOR or BLOOD_MAJOR — for x2 multiplier on major
 } BloodEntry;
 
 typedef struct {
@@ -169,7 +180,8 @@ BloodBonus get_blood_bonus_table(BloodType blood);
 int        calculate_blood_bonus_total(BloodType blood);
 int        calculate_inherited_growth_rate(int same_gender_base_growth,
                                            int other_gender_base_growth,
-                                           BloodType child_blood);
+                                           BloodType child_blood,
+                                           BloodDegree child_degree);  // degree for x2 multiplier
 BloodType  determine_child_blood_type(BloodType same_gender_parent_blood,
                                       BloodType other_gender_parent_blood,
                                       int is_same_gender_child);
@@ -199,13 +211,17 @@ typedef struct {
     int    class_growth_rate;
     int    blood_count;
     int    blood_bonus[2][STAT_COUNT];  /* per-blood, per-stat bonus */
+    char   has_major_blood;              // '*' if any major blood present
 } StatDisplayColumn;
 void format_all_stats_columns(const GrowthStatInfo* growths, StatDisplayColumn* out_cols);
 
-/* Multi-blood detection */
+/* Multi-blood detection — tracks major/minor degree */
 void get_all_blood_types(const uint8_t* ram, uint32_t data_ptr, GrowthStatInfo* out);
 void get_all_blood_types_for_stat(const uint8_t* ram, uint32_t data_ptr,
                                   GrowthStatInfo* out, StatType stat);
+
+/* Check if unit has any major blood */
+int has_major_blood(const GrowthStatInfo* info);
 
 /* Blood name getter */
 const char* blood_type_name(BloodType blood);
@@ -213,6 +229,7 @@ const char* blood_type_name(BloodType blood);
 /* Blood display helpers — extract flat arrays for table formatting */
 int  get_blood_count(const GrowthStatInfo* info);
 BloodType get_blood_type_at(const GrowthStatInfo* info, int index);
+BloodDegree get_blood_degree_at(const GrowthStatInfo* info, int index);
 int   get_blood_bonus_for_stat(const GrowthStatInfo* info, int blood_index, StatType stat);
 
 /* Main entry point for a single stat */
