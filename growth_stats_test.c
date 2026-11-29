@@ -545,10 +545,10 @@ void test_calculate_inherited_growth_rate() {
     printf("\n=== Layer 3: calculate_inherited_growth_rate ===\n");
 
     // Formula: same_gender + (other_gender / 2) + blood_bonus
-    int rate1 = calculate_inherited_growth_rate(50, 30, BLOOD_NONE);  // 50 + 15 + 0 = 65
+    int rate1 = calculate_inherited_growth_rate(50, 30, BLOOD_NONE, BLOOD_MINOR);  // 50 + 15 + 0 = 65
     TEST_ASSERT(rate1 == 65, "No blood: 50 + 30/2 = 65");
 
-    int rate2 = calculate_inherited_growth_rate(40, 20, BLOOD_BALDO);  // 40 + 10 + avg_bonus
+    int rate2 = calculate_inherited_growth_rate(40, 20, BLOOD_BALDO, BLOOD_MINOR);  // 40 + 10 + avg_bonus
     TEST_ASSERT(rate2 > 50, "With Baldo blood: 40 + 20/2 + bonus > 50");
 }
 
@@ -756,6 +756,12 @@ int main(void) {
     test_blood_display_helpers();
     test_format_all_stats_columns();
 
+    // Layer 3/4: Blood Degree Major/Minor Tests
+    test_blood_degree_major_minor();
+    test_calculate_inherited_growth_rate_with_degree();
+    test_format_stat_display_line_with_degree();
+    test_format_all_stats_columns_with_major();
+
     printf("\n========================================\n");
     printf("RESULTS: %d/%d passed, %d failed\n", tests_passed, tests_run, tests_failed);
     printf("========================================\n");
@@ -841,4 +847,204 @@ void test_format_all_stats_columns() {
     TEST_ASSERT(cols[STAT_HP].total_growth_rate == 45, "Total growth rate with blood = 45");
     TEST_ASSERT(cols[STAT_HP].blood_count == 1, "Blood count = 1");
     TEST_ASSERT(cols[STAT_HP].blood_bonus[0][STAT_HP] == 20, "HP blood bonus = 20");
+}
+
+// ============================================================================
+// Blood Degree Tests (Major/Minor x2 Effect)
+// ============================================================================
+
+void test_blood_degree_major_minor(void) {
+    printf("\n=== Layer 3/4: blood degree major/minor x2 effect ===\n");
+
+    GrowthStatInfo info;
+    memset(&info, 0, sizeof(info));
+
+    // --- Test 1: No blood (0 blood bonus) ---
+    TEST_ASSERT(get_blood_count(&info) == 0, "Test 1a: No blood count = 0");
+    TEST_ASSERT(has_major_blood(&info) == 0, "Test 1b: No major blood when none present");
+
+    // --- Test 2: Two minor blood entries ---
+    memset(&info, 0, sizeof(info));
+    info.blood.entries[0].type = BLOOD_BALDO;
+    info.blood.entries[0].degree = BLOOD_MINOR;  // slot value = 1
+    info.blood.entries[0].bonus.hp_bonus = 20;
+    info.blood.entries[0].bonus.str_bonus = 10;
+    info.blood.entries[0].bonus.skl_bonus = 10;
+    info.blood.entries[0].bonus.lck_bonus = 10;
+
+    info.blood.entries[1].type = BLOOD_HEZUL;
+    info.blood.entries[1].degree = BLOOD_MINOR;  // slot value = 1
+    info.blood.entries[1].bonus.hp_bonus = 20;
+    info.blood.entries[1].bonus.str_bonus = 30;
+    info.blood.count = 2;
+
+    TEST_ASSERT(get_blood_count(&info) == 2, "Test 2a: Two minor blood count = 2");
+    TEST_ASSERT(has_major_blood(&info) == 0, "Test 2b: No major blood with two minors");
+    // Minor blood should NOT apply x2 multiplier
+    TEST_ASSERT(get_blood_bonus_for_stat(&info, 0, STAT_HP) == 20, "Test 2c: Baldo minor HP bonus = 20 (no x2)");
+    TEST_ASSERT(get_blood_bonus_for_stat(&info, 1, STAT_STR) == 30, "Test 2d: Hezul minor STR bonus = 30 (no x2)");
+
+    // --- Test 3: One major + one minor blood ---
+    memset(&info, 0, sizeof(info));
+    info.blood.entries[0].type = BLOOD_BALDO;
+    info.blood.entries[0].degree = BLOOD_MAJOR;  // slot value = 2
+    info.blood.entries[0].bonus.hp_bonus = 20;
+    info.blood.entries[0].bonus.str_bonus = 10;
+    info.blood.entries[0].bonus.skl_bonus = 10;
+    info.blood.entries[0].bonus.lck_bonus = 10;
+
+    info.blood.entries[1].type = BLOOD_HEZUL;
+    info.blood.entries[1].degree = BLOOD_MINOR;  // slot value = 1
+    info.blood.entries[1].bonus.hp_bonus = 20;
+    info.blood.entries[1].bonus.str_bonus = 30;
+    info.blood.count = 2;
+
+    TEST_ASSERT(get_blood_count(&info) == 2, "Test 3a: Major+Minor blood count = 2");
+    TEST_ASSERT(has_major_blood(&info) == 1, "Test 3b: Has major blood when one entry is major");
+    // Major blood SHOULD apply x2 multiplier
+    TEST_ASSERT(get_blood_bonus_for_stat(&info, 0, STAT_HP) == 40, "Test 3c: Baldo major HP bonus = 40 (x2)");
+    TEST_ASSERT(get_blood_bonus_for_stat(&info, 0, STAT_STR) == 20, "Test 3d: Baldo major STR bonus = 20 (10*2)");
+    // Minor blood should NOT apply x2 multiplier
+    TEST_ASSERT(get_blood_bonus_for_stat(&info, 1, STAT_HP) == 20, "Test 3e: Hezul minor HP bonus = 20 (no x2)");
+    TEST_ASSERT(get_blood_bonus_for_stat(&info, 1, STAT_STR) == 30, "Test 3f: Hezul minor STR bonus = 30 (no x2)");
+
+    // --- Test 4: Two major blood entries ---
+    memset(&info, 0, sizeof(info));
+    info.blood.entries[0].type = BLOOD_BALDO;
+    info.blood.entries[0].degree = BLOOD_MAJOR;  // slot value = 2
+    info.blood.entries[0].bonus.hp_bonus = 20;
+    info.blood.entries[0].bonus.str_bonus = 10;
+    info.blood.count = 1;
+
+    TEST_ASSERT(get_blood_count(&info) == 1, "Test 4a: One major blood count = 1");
+    TEST_ASSERT(has_major_blood(&info) == 1, "Test 4b: Has major blood");
+    TEST_ASSERT(get_blood_bonus_for_stat(&info, 0, STAT_HP) == 40, "Test 4c: Baldo major HP bonus = 40 (x2)");
+
+    // --- Test 5: Degree accessor verification ---
+    memset(&info, 0, sizeof(info));
+    info.blood.entries[0].type = BLOOD_BALDO;
+    info.blood.entries[0].degree = BLOOD_MAJOR;
+    info.blood.count = 1;
+
+    TEST_ASSERT(get_blood_degree_at(&info, 0) == BLOOD_MAJOR, "Test 5a: Degree at 0 = MAJOR");
+
+    memset(&info, 0, sizeof(info));
+    info.blood.entries[0].type = BLOOD_BALDO;
+    info.blood.entries[0].degree = BLOOD_MINOR;
+    info.blood.count = 1;
+
+    TEST_ASSERT(get_blood_degree_at(&info, 0) == BLOOD_MINOR, "Test 5b: Degree at 0 = MINOR");
+}
+
+void test_calculate_inherited_growth_rate_with_degree(void) {
+    printf("\n=== Layer 3: inherited growth rate with degree x2 ===\n");
+
+    // Baldo blood bonus total = 20+10+10+10 = 50
+    // Average bonus = 50/8 = 6 (integer division)
+
+    // No blood, no degree: base + avg(0) = base
+    int rate_no_blood = calculate_inherited_growth_rate(50, 30, BLOOD_NONE, BLOOD_MINOR);
+    TEST_ASSERT(rate_no_blood == 65, "No blood: 50 + 30/2 = 65");
+
+    // Minor Baldo: base + avg(50) = 40 + 10 + 6 = 56
+    int rate_minor_baldo = calculate_inherited_growth_rate(40, 20, BLOOD_BALDO, BLOOD_MINOR);
+    TEST_ASSERT(rate_minor_baldo == 56, "Minor Baldo: 40 + 20/2 + 6 = 56");
+
+    // Major Baldo: base + avg(50*2) = 40 + 10 + 12 = 62 (x2 effect)
+    int rate_major_baldo = calculate_inherited_growth_rate(40, 20, BLOOD_BALDO, BLOOD_MAJOR);
+    TEST_ASSERT(rate_major_baldo == 62, "Major Baldo: 40 + 20/2 + 12 = 62 (x2)");
+
+    // Hezul minor: bonus total = 20+30 = 50, avg = 6
+    int rate_minor_hezul = calculate_inherited_growth_rate(40, 20, BLOOD_HEZUL, BLOOD_MINOR);
+    TEST_ASSERT(rate_minor_hezul == 56, "Minor Hezul: 40 + 20/2 + 6 = 56");
+
+    // Hezul major: bonus total = (20+30)*2 = 100, avg = 12
+    int rate_major_hezul = calculate_inherited_growth_rate(40, 20, BLOOD_HEZUL, BLOOD_MAJOR);
+    TEST_ASSERT(rate_major_hezul == 62, "Major Hezul: 40 + 20/2 + 12 = 62 (x2)");
+}
+
+void test_format_stat_display_line_with_degree(void) {
+    printf("\n=== Layer 4: display line with degree marker ===\n");
+
+    GrowthStatInfo info;
+    StatDisplayLine line;
+
+    // No blood
+    memset(&info, 0, sizeof(info));
+    info.growth.base = 10;
+    info.growth.personal = 5;
+    info.growth.total = 15;
+    info.expectation.mean = 0.1f;
+    info.expectation.std_dev = 0.3f;
+    info.expectation.level = 5;
+
+    format_stat_display_line(STAT_HP, &info, &line);
+    TEST_ASSERT(strstr(line.text, "*") == NULL, "No blood: no asterisk marker");
+
+    // Minor blood — no asterisk
+    memset(&info, 0, sizeof(info));
+    info.growth.base = 10;
+    info.growth.personal = 5;
+    info.growth.total = 15;
+    info.expectation.mean = 0.1f;
+    info.expectation.std_dev = 0.3f;
+    info.expectation.level = 5;
+    info.blood.entries[0].type = BLOOD_BALDO;
+    info.blood.entries[0].degree = BLOOD_MINOR;
+    info.blood.entries[0].bonus.hp_bonus = 20;
+    info.blood.count = 1;
+
+    format_stat_display_line(STAT_HP, &info, &line);
+    TEST_ASSERT(strstr(line.text, "Baldo") != NULL, "Minor blood: shows Baldo");
+    TEST_ASSERT(strstr(line.text, "*") == NULL, "Minor blood: no asterisk marker");
+
+    // Major blood — with asterisk
+    memset(&info, 0, sizeof(info));
+    info.growth.base = 10;
+    info.growth.personal = 5;
+    info.growth.total = 15;
+    info.expectation.mean = 0.1f;
+    info.expectation.std_dev = 0.3f;
+    info.expectation.level = 5;
+    info.blood.entries[0].type = BLOOD_BALDO;
+    info.blood.entries[0].degree = BLOOD_MAJOR;
+    info.blood.entries[0].bonus.hp_bonus = 20;
+    info.blood.count = 1;
+
+    format_stat_display_line(STAT_HP, &info, &line);
+    TEST_ASSERT(strstr(line.text, "Baldo*") != NULL, "Major blood: shows Baldo* with asterisk");
+}
+
+void test_format_all_stats_columns_with_major(void) {
+    printf("\n=== Layer 4: columns with major blood marker ===\n");
+
+    GrowthStatInfo growths[STAT_COUNT];
+    StatDisplayColumn cols[STAT_COUNT];
+
+    memset(growths, 0, sizeof(growths));
+
+    // HP stat with minor blood — no asterisk
+    growths[STAT_HP].growth.base = 75;
+    growths[STAT_HP].growth.personal = -50;
+    growths[STAT_HP].growth.total = 25;
+    growths[STAT_HP].blood.entries[0].type = BLOOD_BALDO;
+    growths[STAT_HP].blood.entries[0].degree = BLOOD_MINOR;
+    growths[STAT_HP].blood.entries[0].bonus.hp_bonus = 20;
+    growths[STAT_HP].blood.count = 1;
+
+    format_all_stats_columns(growths, cols);
+    TEST_ASSERT(cols[STAT_HP].has_major_blood == ' ', "Minor blood: has_major_blood = space");
+
+    // HP stat with major blood — asterisk
+    memset(growths, 0, sizeof(growths));
+    growths[STAT_HP].growth.base = 75;
+    growths[STAT_HP].growth.personal = -50;
+    growths[STAT_HP].growth.total = 25;
+    growths[STAT_HP].blood.entries[0].type = BLOOD_BALDO;
+    growths[STAT_HP].blood.entries[0].degree = BLOOD_MAJOR;
+    growths[STAT_HP].blood.entries[0].bonus.hp_bonus = 20;
+    growths[STAT_HP].blood.count = 1;
+
+    format_all_stats_columns(growths, cols);
+    TEST_ASSERT(cols[STAT_HP].has_major_blood == '*', "Major blood: has_major_blood = asterisk");
 }
